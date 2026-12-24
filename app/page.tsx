@@ -2,8 +2,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createClient } from "../utils/supabase/client";
 import Link from "next/link";
+import { createClient } from "../utils/supabase/client";
 
 type Product = {
   id: number;
@@ -23,62 +23,132 @@ const categories = [
     name: "All",
     image:
       "https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=600&q=85",
+    description: "Explore everything",
   },
   {
     name: "Electronics",
     image:
       "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=600&q=85",
+    description: "Smart technology",
   },
   {
     name: "Fashion",
     image:
       "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=600&q=85",
+    description: "Style and fashion",
   },
   {
     name: "Home",
     image:
       "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?w=600&q=85",
+    description: "Make home better",
   },
   {
     name: "Beauty",
     image:
       "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=600&q=85",
+    description: "Beauty essentials",
   },
   {
     name: "Agriculture",
     image:
       "https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=600&q=85",
+    description: "Farming essentials",
   },
 ];
 
-function ProductImage({
-  image,
-  name,
-}: {
-  image: string;
-  name: string;
-}) {
-  const [failed, setFailed] = useState(false);
+const fallbackImages: Record<string, string> = {
+  Electronics:
+    "https://images.unsplash.com/photo-1498049794561-7780e7231661?w=800&q=85",
+  Fashion:
+    "https://images.unsplash.com/photo-1483985988355-763728e1935b?w=800&q=85",
+  Home:
+    "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?w=800&q=85",
+  Beauty:
+    "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=800&q=85",
+  Agriculture:
+    "https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=800&q=85",
+};
 
-  if (!image || failed) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center bg-stone-100">
-        <span className="text-6xl">📦</span>
-        <span className="mt-3 text-xs text-stone-500">
-          Image coming soon
-        </span>
-      </div>
-    );
+function formatPrice(price: number | string) {
+  const amount = Number(price);
+
+  if (Number.isNaN(amount)) {
+    return `GH₵${price}`;
   }
 
+  return `GH₵${amount.toLocaleString("en-GH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function ProductImage({
+  product,
+  className = "",
+}: {
+  product: Product;
+  className?: string;
+}) {
+  const [imageError, setImageError] = useState(false);
+
+  const image =
+    product.image_urls?.find((url) => url && url.trim() !== "") ||
+    product.image_url ||
+    fallbackImages[product.category] ||
+    "https://images.unsplash.com/photo-1472851294608-062f824d29cc?w=800&q=85";
+
+  useEffect(() => {
+    setImageError(false);
+  }, [image]);
+
   return (
-    <img
-      src={image}
-      alt={name}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="h-full w-full object-contain transition duration-500 group-hover:scale-105"
-    />
+    <div
+      className={`relative flex items-center justify-center overflow-hidden bg-stone-100 ${className}`}
+    >
+      {!imageError ? (
+        <img
+          src={image}
+          alt={product.name}
+          loading="lazy"
+          onError={() => setImageError(true)}
+          className="h-full w-full object-contain transition duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center text-stone-400">
+          <span className="text-4xl">📦</span>
+          <span className="mt-2 text-xs">Image unavailable</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  description,
+}: {
+  eyebrow: string;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className="mb-8 text-center">
+      <p className="text-xs font-bold uppercase tracking-[0.25em] text-amber-700">
+        {eyebrow}
+      </p>
+
+      <h2 className="mt-2 text-2xl font-black text-stone-900 sm:text-3xl">
+        {title}
+      </h2>
+
+      {description && (
+        <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-stone-600 sm:text-base">
+          {description}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -97,7 +167,10 @@ export default function Home() {
     let cancelled = false;
 
     async function loadProducts() {
-      const { data, error } = await supabase
+      setLoading(true);
+      setError("");
+
+      const { data, error: fetchError } = await supabase
         .from("products")
         .select(
           "id, name, category, price, marketplace, affiliate_url, image_url, image_urls, description, is_active"
@@ -107,8 +180,12 @@ export default function Home() {
 
       if (cancelled) return;
 
-      if (error) {
-        setError("Unable to load products. Please refresh the page.");
+      if (fetchError) {
+        console.error("Product loading error:", fetchError);
+        setError(
+          "We couldn't load products right now. Please refresh the page."
+        );
+        setProducts([]);
       } else {
         setProducts((data || []) as Product[]);
       }
@@ -124,26 +201,31 @@ export default function Home() {
   }, [supabase]);
 
   const filteredProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const searchTerm = search.trim().toLowerCase();
 
     return products.filter((product) => {
-      const matchesSearch =
-        product.name.toLowerCase().includes(query) ||
-        product.category.toLowerCase().includes(query);
-
       const matchesCategory =
-        category === "All" || product.category === category;
+        category === "All" ||
+        product.category?.toLowerCase() === category.toLowerCase();
 
-      return matchesSearch && matchesCategory;
+      const matchesSearch =
+        !searchTerm ||
+        product.name?.toLowerCase().includes(searchTerm) ||
+        product.category?.toLowerCase().includes(searchTerm) ||
+        product.description?.toLowerCase().includes(searchTerm) ||
+        product.marketplace?.toLowerCase().includes(searchTerm);
+
+      return matchesCategory && matchesSearch;
     });
   }, [products, search, category]);
 
   const featuredProducts = products.slice(0, 4);
 
-  function selectCategory(name: string) {
-    setCategory(name);
+  function selectCategory(selectedCategory: string) {
+    setCategory(selectedCategory);
     setSearch("");
     setNotice("");
+    setMobileMenuOpen(false);
 
     document.getElementById("products")?.scrollIntoView({
       behavior: "smooth",
@@ -151,88 +233,96 @@ export default function Home() {
   }
 
   function viewDeal(url: string | null) {
-    if (!url?.trim()) {
+    setNotice("");
+
+    if (!url || !url.trim()) {
       setNotice(
         "This product's affiliate link is coming soon. Please check back later!"
       );
       return;
     }
 
-    setNotice("");
+    try {
+      const parsedUrl = new URL(url);
 
-    window.open(url, "_blank", "noopener,noreferrer");
+      if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+        setNotice(
+          "This product link is not valid yet. Please check back later."
+        );
+        return;
+      }
+
+      window.open(parsedUrl.href, "_blank", "noopener,noreferrer");
+    } catch {
+      setNotice(
+        "This product link is not valid yet. Please check back later."
+      );
+    }
+  }
+
+  function closeMobileMenu() {
+    setMobileMenuOpen(false);
   }
 
   function renderProduct(product: Product, featured = false) {
-    const image =
-      product.image_url?.trim() ||
-      product.image_urls?.[0] ||
-      "";
-
     return (
       <article
         key={product.id}
-        className="group flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl"
+        className="group flex h-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg sm:rounded-2xl"
       >
         <Link
           href={`/products/${product.id}`}
-          className="relative block h-56 overflow-hidden bg-stone-100"
+          className="relative block"
+          aria-label={`View details for ${product.name}`}
         >
-          <ProductImage
-            key={image}
-            image={image}
-            name={product.name}
-          />
+          <ProductImage product={product} className="h-36 sm:h-56" />
 
-          <span className="absolute left-3 top-3 rounded-full bg-[#171717] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#e3bc64]">
-            {featured ? "Featured" : "Discover"}
+          <span className="absolute left-2 top-2 rounded-full bg-white/95 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-800 shadow-sm sm:left-3 sm:top-3 sm:text-[10px]">
+            {featured ? "Featured" : product.category}
           </span>
         </Link>
 
-        <div className="flex flex-1 flex-col p-5">
-          <p className="text-xs font-bold uppercase tracking-widest text-[#a87d27]">
+        <div className="flex flex-1 flex-col p-3 sm:p-5">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-500 sm:text-xs">
             {product.category}
           </p>
 
-          <Link
-            href={`/products/${product.id}`}
-            className="mt-2 text-lg font-bold leading-6 hover:text-[#a87d27]"
-          >
-            {product.name}
+          <Link href={`/products/${product.id}`}>
+            <h3 className="mt-1 line-clamp-2 min-h-10 text-sm font-bold leading-5 text-stone-900 transition hover:text-amber-700 sm:min-h-0 sm:text-lg sm:leading-6">
+              {product.name}
+            </h3>
           </Link>
 
-          <p className="mt-3 line-clamp-2 text-sm leading-6 text-stone-500">
+          <p className="mt-2 line-clamp-2 min-h-8 text-[11px] leading-4 text-stone-500 sm:min-h-10 sm:text-sm sm:leading-5">
             {product.description ||
-              "Discover this product on ShopVeracity."}
+              "Discover more about this product."}
           </p>
 
-          <div className="mt-auto pt-5">
-            <div className="border-t border-stone-100 pt-4">
-              <p className="text-xs text-stone-500">
-                Available from
-              </p>
+          <div className="mt-auto pt-3">
+            <p className="text-[10px] text-stone-500 sm:text-xs">
+              Available from
+            </p>
 
-              <p className="mt-1 text-sm font-semibold">
-                {product.marketplace || "Online Store"}
-              </p>
+            <p className="truncate text-xs font-semibold text-stone-700 sm:text-sm">
+              {product.marketplace || "Multiple Stores"}
+            </p>
 
-              <p className="mt-3 text-2xl font-black text-[#a87d27]">
-                GH₵{(Number(product.price) || 0).toFixed(2)}
-              </p>
-            </div>
+            <p className="mt-2 text-base font-black text-amber-800 sm:text-2xl">
+              {formatPrice(product.price)}
+            </p>
 
-            <div className="mt-5 grid grid-cols-2 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2">
               <Link
                 href={`/products/${product.id}`}
-                className="rounded-xl border border-[#c59a3b] px-2 py-3 text-center text-xs font-bold transition hover:bg-[#c59a3b]/10"
+                className="flex min-h-10 items-center justify-center rounded-lg border border-stone-300 px-2 py-2 text-center text-[10px] font-bold text-stone-800 transition hover:border-amber-700 hover:text-amber-800 sm:text-xs"
               >
-                View Details
+                Details
               </Link>
 
               <button
                 type="button"
                 onClick={() => viewDeal(product.affiliate_url)}
-                className="rounded-xl bg-[#171717] px-2 py-3 text-xs font-bold text-white transition hover:bg-[#a87d27]"
+                className="min-h-10 rounded-lg bg-stone-900 px-2 py-2 text-[10px] font-bold text-white transition hover:bg-amber-700 sm:text-xs"
               >
                 View Deal →
               </button>
@@ -244,671 +334,564 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen bg-[#faf9f6] text-[#171717]">
+    <main className="min-h-screen bg-[#faf9f6] text-stone-900">
       {/* Announcement bar */}
-
-      <div className="bg-[#171717] px-4 py-3 text-center text-xs font-semibold tracking-wide text-[#e3bc64]">
+      <div className="bg-stone-950 px-3 py-2 text-center text-[10px] font-semibold tracking-wide text-white sm:text-xs">
         DISCOVER GREAT PRODUCTS WITH SHOPVERACITY
       </div>
 
-      {/* Navigation */}
-
-      <header className="sticky top-0 z-50 border-b border-stone-200 bg-white/95 shadow-sm backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-4">
-
-          {/* Logo */}
-
-          <a
-            href="#home"
-            onClick={() => setMobileMenuOpen(false)}
-            className="text-2xl font-black tracking-tight"
+      {/* Header */}
+      <header className="sticky top-0 z-50 border-b border-stone-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2"
+            onClick={closeMobileMenu}
           >
-            Shop<span className="text-[#c59a3b]">Veracity</span>
-          </a>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-stone-950 text-lg font-black text-amber-400 sm:h-10 sm:w-10">
+              S
+            </span>
 
-          {/* Desktop Navigation */}
+            <span className="text-xl font-black tracking-tight text-stone-950 sm:text-2xl">
+              Shop<span className="text-amber-700">Veracity</span>
+            </span>
+          </Link>
 
-          <nav className="hidden items-center gap-8 text-sm font-semibold md:flex">
-            <a href="#home" className="hover:text-[#a87d27]">
+          <nav className="hidden items-center gap-7 md:flex">
+            <a href="#home" className="text-sm font-semibold text-stone-700 hover:text-amber-700">
               Home
             </a>
-
-            <a href="#categories" className="hover:text-[#a87d27]">
+            <a href="#categories" className="text-sm font-semibold text-stone-700 hover:text-amber-700">
               Categories
             </a>
-
-            <a href="#featured" className="hover:text-[#a87d27]">
+            <a href="#featured" className="text-sm font-semibold text-stone-700 hover:text-amber-700">
               Featured
             </a>
-
-            <a href="#products" className="hover:text-[#a87d27]">
+            <a href="#products" className="text-sm font-semibold text-stone-700 hover:text-amber-700">
               Products
             </a>
-
-            <a href="#about" className="hover:text-[#a87d27]">
+            <a href="#about" className="text-sm font-semibold text-stone-700 hover:text-amber-700">
               About
             </a>
           </nav>
 
-          {/* Desktop Explore Button */}
-
-          <a
-            href="#products"
-            className="hidden rounded-xl bg-[#c59a3b] px-6 py-3 text-sm font-bold text-black transition hover:bg-[#e3bc64] md:inline-block"
-          >
-            Explore Deals →
-          </a>
-
-          {/* Mobile Menu Button */}
+          <div className="hidden md:block">
+            <a
+              href="#products"
+              className="rounded-lg bg-stone-950 px-5 py-3 text-xs font-bold text-white transition hover:bg-amber-700"
+            >
+              Explore Deals →
+            </a>
+          </div>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-navigation"
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 text-2xl font-bold transition hover:bg-stone-100 md:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-200 text-2xl text-stone-900 md:hidden"
           >
-            {mobileMenuOpen ? "✕" : "☰"}
+            {mobileMenuOpen ? "×" : "☰"}
           </button>
-
         </div>
 
-        {/* Mobile Navigation Menu */}
-
         {mobileMenuOpen && (
-          <div
-            id="mobile-navigation"
-            className="border-t border-stone-200 bg-white px-5 py-5 shadow-lg md:hidden"
-          >
-            <nav className="flex flex-col gap-2 text-sm font-semibold">
-
-              <a
-                href="#home"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-xl px-4 py-3 transition hover:bg-stone-100"
-              >
-                Home
-              </a>
-
-              <a
-                href="#categories"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-xl px-4 py-3 transition hover:bg-stone-100"
-              >
-                Categories
-              </a>
-
-              <a
-                href="#featured"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-xl px-4 py-3 transition hover:bg-stone-100"
-              >
-                Featured
-              </a>
+          <nav className="border-t border-stone-200 bg-white px-4 py-4 shadow-lg md:hidden">
+            <div className="flex flex-col gap-1">
+              {[
+                ["Home", "#home"],
+                ["Categories", "#categories"],
+                ["Featured", "#featured"],
+                ["Products", "#products"],
+                ["About", "#about"],
+              ].map(([label, href]) => (
+                <a
+                  key={label}
+                  href={href}
+                  onClick={closeMobileMenu}
+                  className="rounded-lg px-4 py-3 text-sm font-semibold text-stone-800 transition hover:bg-stone-100"
+                >
+                  {label}
+                </a>
+              ))}
 
               <a
                 href="#products"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-xl px-4 py-3 transition hover:bg-stone-100"
-              >
-                Products
-              </a>
-
-              <a
-                href="#about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-xl px-4 py-3 transition hover:bg-stone-100"
-              >
-                About
-              </a>
-
-              <a
-                href="#products"
-                onClick={() => setMobileMenuOpen(false)}
-                className="mt-2 rounded-xl bg-[#c59a3b] px-4 py-4 text-center font-bold text-black transition hover:bg-[#e3bc64]"
+                onClick={closeMobileMenu}
+                className="mt-2 rounded-lg bg-stone-950 px-4 py-3 text-center text-sm font-bold text-white"
               >
                 Explore Deals →
               </a>
-
-            </nav>
-          </div>
+            </div>
+          </nav>
         )}
       </header>
 
-      {/* Hero section */}
-
+      {/* Hero */}
       <section
         id="home"
-        className="relative scroll-mt-24 overflow-hidden bg-[#171717] text-white"
+        className="relative overflow-hidden bg-stone-950 text-white"
       >
-        <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#c59a3b]/20 blur-3xl" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_20%,rgba(180,130,40,0.25),transparent_35%)]" />
 
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-5 py-16 md:grid-cols-2 md:py-24">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 py-16 sm:px-6 sm:py-20 lg:grid-cols-2 lg:px-8 lg:py-28">
           <div>
-            <div className="inline-flex rounded-full border border-[#c59a3b]/40 bg-[#c59a3b]/10 px-4 py-2 text-xs font-bold uppercase tracking-widest text-[#e3bc64]">
-              ✦ Your shopping destination
-            </div>
+            <p className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-amber-400 sm:text-sm">
+              Welcome to ShopVeracity
+            </p>
 
-            <h1 className="mt-6 text-4xl font-black leading-tight sm:text-5xl lg:text-6xl">
+            <h1 className="max-w-2xl text-4xl font-black leading-tight tracking-tight sm:text-5xl lg:text-6xl">
               Discover More.
-              <span className="block text-[#d6ae55]">
+              <span className="block text-amber-400">
                 Shop Better.
               </span>
             </h1>
 
-            <p className="mt-6 max-w-lg text-base leading-8 text-stone-300">
-              Discover exciting products from online marketplaces.
-              Explore electronics, fashion, beauty, home and
-              agriculture products in one place.
+            <p className="mt-5 max-w-xl text-sm leading-7 text-stone-300 sm:text-base sm:leading-8">
+              Discover exciting products, explore different categories
+              and find great deals from online stores, all in one place.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-4">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <a
                 href="#products"
-                className="rounded-xl bg-[#c59a3b] px-7 py-4 font-bold text-black transition hover:bg-[#e3bc64]"
+                className="flex min-h-12 items-center justify-center rounded-lg bg-amber-500 px-7 py-3 text-sm font-black text-stone-950 transition hover:bg-amber-400"
               >
                 Explore Products →
               </a>
 
               <a
                 href="#categories"
-                className="rounded-xl border border-white/30 px-7 py-4 font-bold transition hover:bg-white/10"
+                className="flex min-h-12 items-center justify-center rounded-lg border border-white/30 px-7 py-3 text-sm font-bold text-white transition hover:bg-white/10"
               >
-                Shop Categories
+                Browse Categories
               </a>
             </div>
 
-            <div className="mt-10 flex flex-wrap gap-8">
+            <div className="mt-10 flex flex-wrap gap-8 border-t border-white/15 pt-6">
               <div>
-                <p className="text-2xl font-black text-[#d6ae55]">
-                  {products.length}
+                <p className="text-2xl font-black text-amber-400">
+                  {products.length}+
                 </p>
-                <p className="text-xs text-stone-400">
-                  Products
+                <p className="mt-1 text-xs text-stone-400">
+                  Products listed
                 </p>
               </div>
 
               <div>
-                <p className="text-2xl font-black text-[#d6ae55]">
-                  5
-                </p>
-                <p className="text-xs text-stone-400">
+                <p className="text-2xl font-black text-amber-400">6</p>
+                <p className="mt-1 text-xs text-stone-400">
                   Categories
                 </p>
               </div>
 
               <div>
-                <p className="text-2xl font-black text-[#d6ae55]">
+                <p className="text-2xl font-black text-amber-400">
                   GH₵
                 </p>
-                <p className="text-xs text-stone-400">
-                  Cedi Pricing
+                <p className="mt-1 text-xs text-stone-400">
+                  Local pricing
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Hero product preview */}
+          <div className="relative mx-auto w-full max-w-lg">
+            <div className="absolute -inset-4 rounded-3xl bg-amber-500/10 blur-2xl" />
 
-          <div className="rounded-[2rem] border border-[#c59a3b]/30 bg-gradient-to-br from-[#303030] to-[#101010] p-6 shadow-2xl sm:p-8">
-            {products.length > 0 ? (
-              <>
-                <div className="mb-5 flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#d6ae55]">
-                    Featured Discovery
+            <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-white/10 p-3 shadow-2xl backdrop-blur sm:p-4">
+              <div className="overflow-hidden rounded-xl">
+                <img
+                  src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=1000&q=90"
+                  alt="Shopping and product discovery"
+                  className="h-64 w-full object-cover sm:h-80"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 p-3 sm:p-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-amber-400">
+                    Discover something new
                   </p>
-
-                  <span className="rounded-full bg-[#c59a3b]/20 px-3 py-1 text-xs text-[#e3bc64]">
-                    ShopVeracity
-                  </span>
+                  <p className="mt-1 text-lg font-black text-white sm:text-xl">
+                    Your next great find.
+                  </p>
                 </div>
 
-                <Link
-                  href={`/products/${products[0].id}`}
-                  className="group block h-56 overflow-hidden rounded-2xl bg-white"
-                >
-                  <ProductImage
-                    image={
-                      products[0].image_url ||
-                      products[0].image_urls?.[0] ||
-                      ""
-                    }
-                    name={products[0].name}
-                  />
-                </Link>
-
-                <h2 className="mt-5 text-2xl font-black">
-                  {products[0].name}
-                </h2>
-
-                <p className="mt-2 text-xl font-bold text-[#d6ae55]">
-                  GH₵{(Number(products[0].price) || 0).toFixed(2)}
-                </p>
-
-                <Link
-                  href={`/products/${products[0].id}`}
-                  className="mt-5 inline-block rounded-xl bg-[#c59a3b] px-6 py-3 text-sm font-bold text-black"
-                >
-                  View Product →
-                </Link>
-              </>
-            ) : (
-              <div className="py-12 text-center">
-                <div className="text-7xl">🛍️</div>
-
-                <h2 className="mt-6 text-3xl font-black">
-                  Discover. Compare. Shop.
-                </h2>
-
-                <p className="mt-3 text-sm text-stone-400">
-                  Your product discovery destination.
-                </p>
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-500 text-xl font-black text-stone-950">
+                  S
+                </span>
               </div>
-            )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Shop by category */}
+      {/* Benefits */}
+      <section className="border-b border-stone-200 bg-white">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-5 px-5 py-7 sm:grid-cols-3 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-lg">
+              🔎
+            </span>
+            <div>
+              <p className="text-sm font-bold">Discover</p>
+              <p className="text-xs text-stone-500">
+                Explore products across categories
+              </p>
+            </div>
+          </div>
 
-      <section
-        id="categories"
-        className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16"
-      >
-        <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#a87d27]">
-          Explore
-        </p>
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-lg">
+              ⚖️
+            </span>
+            <div>
+              <p className="text-sm font-bold">Compare</p>
+              <p className="text-xs text-stone-500">
+                Review products before choosing
+              </p>
+            </div>
+          </div>
 
-        <h2 className="mt-3 text-3xl font-black">
-          Shop by Category
-        </h2>
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-lg">
+              🛍️
+            </span>
+            <div>
+              <p className="text-sm font-bold">Shop</p>
+              <p className="text-xs text-stone-500">
+                Visit the seller to make your purchase
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-        <p className="mt-2 text-sm text-stone-500">
-          Find products in your favourite categories.
-        </p>
+      {/* Categories */}
+      <section id="categories" className="scroll-mt-24 py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <SectionHeading
+            eyebrow="Explore our collections"
+            title="Shop by Category"
+            description="Find products from the categories that interest you."
+          />
 
-        <div className="mt-8 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-6">
-          {categories.map((item) => (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => selectCategory(item.name)}
-              className="group overflow-hidden rounded-2xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-2 hover:border-[#c59a3b] hover:shadow-xl"
-            >
-              <div className="h-32 overflow-hidden sm:h-36">
-                <img
-                  src={item.image}
-                  alt={`${item.name === "All" ? "All products" : item.name} category`}
-                  loading="lazy"
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-6">
+            {categories.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => selectCategory(item.name)}
+                className="group overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-lg sm:rounded-2xl"
+              >
+                <div className="h-24 overflow-hidden sm:h-36">
+                  <img
+                    src={item.image}
+                    alt={item.name}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
+                  />
+                </div>
 
-              <div className="p-3 text-center">
-                <span className="text-sm font-bold transition group-hover:text-[#a87d27]">
-                  {item.name === "All" ? "All Products" : item.name}
-                </span>
-              </div>
-            </button>
-          ))}
+                <div className="p-3 sm:p-4">
+                  <p className="text-sm font-bold text-stone-900 sm:text-base">
+                    {item.name}
+                  </p>
+                  <p className="mt-1 text-[10px] text-stone-500 sm:text-xs">
+                    {item.description}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Featured products */}
+      <section id="featured" className="scroll-mt-24 bg-white py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <SectionHeading
+            eyebrow="Handpicked discoveries"
+            title="Featured Products"
+            description="Take a look at some of the products available on ShopVeracity."
+          />
 
-      {!loading && !error && featuredProducts.length > 0 && (
-        <section
-          id="featured"
-          className="scroll-mt-24 border-y border-stone-200 bg-white"
-        >
-          <div className="mx-auto max-w-7xl px-5 py-16">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#a87d27]">
-              Handpicked discoveries
+          {loading ? (
+            <p className="py-8 text-center text-sm text-stone-500">
+              Loading featured products...
             </p>
-
-            <h2 className="mt-3 text-3xl font-black">
-              Featured Products
-            </h2>
-
-            <p className="mt-2 text-sm text-stone-500">
-              Explore our latest featured product selections.
+          ) : featuredProducts.length === 0 ? (
+            <p className="py-8 text-center text-sm text-stone-500">
+              Featured products will appear here soon.
             </p>
-
-            <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          ) : (
+            <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-6 lg:grid-cols-4">
               {featuredProducts.map((product) =>
                 renderProduct(product, true)
               )}
             </div>
-          </div>
-        </section>
-      )}
+          )}
+        </div>
+      </section>
 
       {/* All products */}
-
-      <section
-        id="products"
-        className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16"
-      >
-        <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#a87d27]">
-          Product marketplace
-        </p>
-
-        <h2 className="mt-3 text-3xl font-black sm:text-4xl">
-          Explore All Products
-        </h2>
-
-        <p className="mt-3 text-sm text-stone-500">
-          Search, compare and discover products from online sellers.
-        </p>
-
-        {/* Search */}
-
-        <div className="mt-8">
-          <input
-            type="search"
-            placeholder="Search products or categories..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="w-full rounded-xl border border-stone-200 bg-white px-5 py-4 text-sm outline-none focus:border-[#c59a3b] focus:ring-2 focus:ring-[#c59a3b]/20"
+      <section id="products" className="scroll-mt-24 py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <SectionHeading
+            eyebrow="Find your next favourite"
+            title="Explore Our Products"
+            description="Search and browse products from our growing collection."
           />
-        </div>
 
-        {/* Category filters */}
+          <div className="mx-auto max-w-2xl">
+            <label htmlFor="product-search" className="sr-only">
+              Search products
+            </label>
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          {categories.map((item) => (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => setCategory(item.name)}
-              className={`rounded-lg px-4 py-3 text-xs font-bold transition ${
-                category === item.name
-                  ? "bg-[#171717] text-white"
-                  : "border border-stone-200 bg-white hover:border-[#c59a3b]"
-              }`}
-            >
-              {item.name}
-            </button>
-          ))}
-        </div>
+            <div className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 shadow-sm focus-within:border-amber-600">
+              <span className="text-lg text-stone-400">⌕</span>
 
-        {/* Product count */}
-
-        {!loading && !error && (
-          <p className="mt-6 text-sm text-stone-500">
-            Showing {filteredProducts.length} products
-          </p>
-        )}
-
-        {/* Affiliate notice */}
-
-        {notice && (
-          <div
-            role="status"
-            className="mt-5 flex items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-          >
-            <p>{notice}</p>
-
-            <button
-              type="button"
-              onClick={() => setNotice("")}
-              aria-label="Dismiss notice"
-            >
-              ✕
-            </button>
+              <input
+                id="product-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search products, categories or stores..."
+                className="w-full bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-400"
+              />
+            </div>
           </div>
-        )}
 
-        {/* Loading */}
+          {/* Category filters */}
+          <div className="mt-6 flex gap-2 overflow-x-auto pb-3">
+            {categories.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => {
+                  setCategory(item.name);
+                  setNotice("");
+                }}
+                aria-pressed={category === item.name}
+                className={`shrink-0 rounded-lg px-4 py-3 text-xs font-bold transition ${
+                  category === item.name
+                    ? "bg-stone-950 text-amber-400"
+                    : "border border-stone-300 bg-white text-stone-700 hover:border-amber-600"
+                }`}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
 
-        {loading && (
-          <div className="mt-8 rounded-2xl bg-white p-12 text-center">
-            <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-stone-200 border-t-[#c59a3b]" />
+          {notice && (
+            <div
+              role="status"
+              className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              {notice}
+            </div>
+          )}
 
-            <p className="mt-4 text-sm text-stone-500">
-              Loading products...
+          {error && (
+            <div
+              role="alert"
+              className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="mb-5 mt-7 flex items-center justify-between gap-3">
+            <p className="text-sm font-bold text-stone-800">
+              {category === "All" ? "All Products" : category}
+            </p>
+
+            <p className="text-xs text-stone-500">
+              {loading
+                ? "Loading..."
+                : `${filteredProducts.length} product${
+                    filteredProducts.length === 1 ? "" : "s"
+                  } found`}
             </p>
           </div>
-        )}
 
-        {/* Error */}
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="h-80 animate-pulse rounded-2xl bg-stone-200"
+                />
+              ))}
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-300 bg-white px-5 py-14 text-center">
+              <p className="text-3xl">🔍</p>
+              <h3 className="mt-4 text-lg font-bold text-stone-900">
+                No products found
+              </h3>
+              <p className="mt-2 text-sm text-stone-500">
+                Try another search or choose a different category.
+              </p>
 
-        {!loading && error && (
-          <div className="mt-8 rounded-xl bg-red-50 p-5 text-red-700">
-            {error}
-          </div>
-        )}
-
-        {/* Product grid */}
-
-        {!loading && !error && (
-          <>
-            <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setCategory("All");
+                }}
+                className="mt-5 rounded-lg bg-stone-950 px-5 py-3 text-xs font-bold text-white hover:bg-amber-700"
+              >
+                Clear Filters
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
               {filteredProducts.map((product) =>
                 renderProduct(product)
               )}
             </div>
-
-            {filteredProducts.length === 0 && (
-              <div className="mt-8 rounded-2xl bg-white p-12 text-center">
-                <div className="text-5xl">🔎</div>
-
-                <h3 className="mt-4 text-xl font-bold">
-                  No products found
-                </h3>
-
-                <p className="mt-2 text-sm text-stone-500">
-                  Try another search or category.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setCategory("All");
-                  }}
-                  className="mt-5 rounded-xl bg-[#171717] px-6 py-3 text-sm font-bold text-white"
-                >
-                  Clear Filters
-                </button>
-              </div>
-            )}
-          </>
-        )}
+          )}
+        </div>
       </section>
 
-      {/* About ShopVeracity */}
-
+      {/* About */}
       <section
         id="about"
-        className="scroll-mt-24 bg-[#171717] px-5 py-20 text-white"
+        className="scroll-mt-24 bg-stone-950 py-16 text-white sm:py-20"
       >
-        <div className="mx-auto max-w-7xl">
-
-          <div className="mx-auto mb-14 max-w-3xl text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#d6ae55]">
-              Our Story
+        <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-amber-400">
+              About ShopVeracity
             </p>
 
-            <h2 className="mt-4 text-3xl font-black sm:text-5xl">
-              Welcome to{" "}
-              <span className="text-[#d6ae55]">
-                ShopVeracity
-              </span>
+            <h2 className="mt-3 text-3xl font-black sm:text-4xl">
+              Discover more.
+              <span className="text-amber-400"> Shop better.</span>
             </h2>
 
-            <p className="mt-6 text-base leading-8 text-stone-300">
-              ShopVeracity makes discovering products easier.
-              We help shoppers explore products across different
-              categories and find opportunities to shop from
-              online marketplaces. Our goal is to make product
-              discovery simple, convenient and enjoyable.
+            <p className="mt-5 text-sm leading-7 text-stone-300 sm:text-base sm:leading-8">
+              ShopVeracity helps shoppers discover products from online
+              marketplaces in one convenient place. Our goal is to make
+              exploring products easier by bringing different categories
+              and shopping opportunities together.
             </p>
           </div>
 
-          {/* How ShopVeracity Works */}
+          <div className="mt-12 grid gap-5 sm:grid-cols-3">
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
+              <span className="text-3xl">🔎</span>
+              <h3 className="mt-4 text-lg font-bold">1. Discover</h3>
+              <p className="mt-2 text-sm leading-6 text-stone-400">
+                Browse products across electronics, fashion, home, beauty,
+                agriculture and more.
+              </p>
+            </div>
 
-          <div className="mb-10 text-center">
-            <h3 className="text-2xl font-black sm:text-3xl">
-              How ShopVeracity Works
-            </h3>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
+              <span className="text-3xl">📋</span>
+              <h3 className="mt-4 text-lg font-bold">2. Explore</h3>
+              <p className="mt-2 text-sm leading-6 text-stone-400">
+                Review product information and explore the available
+                shopping options.
+              </p>
+            </div>
 
-            <p className="mt-3 text-sm text-stone-400">
-              Three simple steps to discover products.
-            </p>
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
+              <span className="text-3xl">🛍️</span>
+              <h3 className="mt-4 text-lg font-bold">3. Shop</h3>
+              <p className="mt-2 text-sm leading-6 text-stone-400">
+                Follow the product deal link to the seller's website
+                to complete your purchase.
+              </p>
+            </div>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-3">
-
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-8 transition hover:-translate-y-1 hover:border-[#c59a3b]">
-              <div className="mb-5 text-4xl">🔎</div>
-
-              <h3 className="text-xl font-bold text-[#d6ae55]">
-                01. Discover Products
-              </h3>
-
-              <p className="mt-4 text-sm leading-7 text-stone-300">
-                Explore electronics, fashion, home, beauty,
-                agriculture and other interesting products
-                from different online marketplaces.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-8 transition hover:-translate-y-1 hover:border-[#c59a3b]">
-              <div className="mb-5 text-4xl">📋</div>
-
-              <h3 className="text-xl font-bold text-[#d6ae55]">
-                02. Explore Details
-              </h3>
-
-              <p className="mt-4 text-sm leading-7 text-stone-300">
-                View product descriptions, images, prices and
-                marketplace information before deciding
-                which products interest you.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-8 transition hover:-translate-y-1 hover:border-[#c59a3b]">
-              <div className="mb-5 text-4xl">🛒</div>
-
-              <h3 className="text-xl font-bold text-[#d6ae55]">
-                03. Visit the Seller
-              </h3>
-
-              <p className="mt-4 text-sm leading-7 text-stone-300">
-                Click View Deal to visit the seller's website,
-                where you can review the offer and complete
-                your purchase directly with the seller.
-              </p>
-            </div>
-
-          </div>
-
-          {/* Our Mission */}
-
-          <div className="mx-auto mt-16 max-w-4xl rounded-3xl border border-[#c59a3b]/30 bg-gradient-to-br from-[#242424] to-[#111111] p-8 text-center sm:p-12">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#d6ae55]">
+          <div className="mt-10 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6">
+            <h3 className="text-lg font-bold text-amber-400">
               Our Mission
-            </p>
-
-            <h3 className="mt-4 text-2xl font-black sm:text-3xl">
-              Making Product Discovery Better
             </h3>
 
-            <p className="mt-5 text-sm leading-8 text-stone-300 sm:text-base">
-              We believe finding interesting products should
-              be easier. ShopVeracity brings product discoveries
-              together in one convenient place, helping shoppers
-              explore their options and connect with online sellers.
+            <p className="mt-3 text-sm leading-7 text-stone-300">
+              We want to make product discovery simple, convenient and
+              accessible. ShopVeracity is growing, and we aim to keep
+              improving the shopping discovery experience for our visitors.
             </p>
           </div>
+        </div>
+      </section>
 
-          {/* Affiliate Disclosure */}
+      {/* Affiliate disclosure */}
+      <section className="border-b border-stone-200 bg-amber-50 px-5 py-8">
+        <div className="mx-auto max-w-5xl">
+          <h3 className="text-sm font-black text-stone-900">
+            Affiliate Disclosure
+          </h3>
 
-          <div className="mx-auto mt-14 max-w-3xl border-t border-white/10 pt-10 text-center">
-            <h3 className="text-2xl font-bold">
-              Affiliate Disclosure
-            </h3>
-
-            <p className="mt-5 text-sm leading-8 text-stone-400">
-              ShopVeracity participates in affiliate marketing.
-              We may earn a commission when you purchase qualifying
-              products through certain affiliate links on our
-              website. This helps support our platform and allows
-              us to continue discovering products for our visitors.
-              Product purchases, payments, delivery and returns
-              are handled by the respective sellers.
-            </p>
-
-            <a
-              href="#products"
-              className="mt-8 inline-block rounded-xl bg-[#c59a3b] px-8 py-4 text-sm font-bold text-black transition hover:bg-[#e3bc64]"
-            >
-              Start Exploring →
-            </a>
-          </div>
-
+          <p className="mt-2 text-xs leading-6 text-stone-600 sm:text-sm">
+            ShopVeracity participates in affiliate marketing. Some links
+            on this website may be affiliate links. This means we may earn
+            a commission if you make a qualifying purchase through those
+            links, at no additional cost to you. Products are sold by
+            their respective sellers, and purchases are completed on
+            the seller's website.
+          </p>
         </div>
       </section>
 
       {/* Footer */}
-
-      <footer className="bg-[#171717] px-5 py-12 text-white">
-        <div className="mx-auto grid max-w-7xl gap-10 md:grid-cols-3">
-
+      <footer className="bg-stone-950 px-5 py-12 text-white sm:px-6">
+        <div className="mx-auto grid max-w-7xl gap-10 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <h2 className="text-2xl font-black">
-              Shop<span className="text-[#d6ae55]">Veracity</span>
-            </h2>
+            <Link href="/" className="text-2xl font-black">
+              Shop<span className="text-amber-400">Veracity</span>
+            </Link>
 
-            <p className="mt-4 text-sm leading-7 text-stone-400">
+            <p className="mt-4 max-w-sm text-sm leading-7 text-stone-400">
+              Discover great products, explore your options and find
+              your next favourite deal.
+            </p>
+
+            <p className="mt-4 text-xs font-semibold text-amber-400">
               Discover more. Shop better.
-              Your destination for product discoveries.
             </p>
           </div>
 
           <div>
-            <h3 className="font-bold text-[#d6ae55]">
+            <h3 className="text-sm font-bold text-amber-400">
               Quick Links
             </h3>
 
             <div className="mt-4 flex flex-col gap-3 text-sm text-stone-400">
-              <a href="#home" className="hover:text-white">
-                Home
-              </a>
-
-              <a href="#categories" className="hover:text-white">
-                Categories
-              </a>
-
-              <a href="#products" className="hover:text-white">
-                Products
-              </a>
-
-              <a href="#about" className="hover:text-white">
-                About Us
-              </a>
+              <a href="#home" className="hover:text-white">Home</a>
+              <a href="#categories" className="hover:text-white">Categories</a>
+              <a href="#featured" className="hover:text-white">Featured Products</a>
+              <a href="#products" className="hover:text-white">All Products</a>
+              <a href="#about" className="hover:text-white">About Us</a>
             </div>
           </div>
 
           <div>
-            <h3 className="font-bold text-[#d6ae55]">
-              Affiliate Disclosure
+            <h3 className="text-sm font-bold text-amber-400">
+              Shopping Information
             </h3>
 
-            <p className="mt-4 text-xs leading-7 text-stone-400">
-              ShopVeracity may earn a commission from
-              qualifying purchases through affiliate links.
-              Purchases, payments, delivery and returns are
-              handled by the respective sellers.
+            <p className="mt-4 text-sm leading-7 text-stone-400">
+              ShopVeracity helps you discover products. When you select
+              a deal, you may be redirected to an external seller's
+              website. The seller handles the purchase, payment,
+              delivery and returns.
             </p>
           </div>
-
         </div>
 
-        <div className="mx-auto mt-10 max-w-7xl border-t border-white/10 pt-6 text-center text-xs text-stone-500">
-          © 2026 ShopVeracity. All rights reserved.
+        <div className="mx-auto mt-10 max-w-7xl border-t border-white/10 pt-6 text-center">
+          <p className="text-xs text-stone-500">
+            © {new Date().getFullYear()} ShopVeracity. All rights reserved.
+          </p>
         </div>
       </footer>
     </main>
