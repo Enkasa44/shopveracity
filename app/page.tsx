@@ -890,7 +890,7 @@ export default function Home() {
 
         <div className="mx-auto mt-10 max-w-7xl border-t border-white/10 pt-6 text-center">
           <p className="text-xs text-stone-500">
-            © {new Date().getFullYear()} ShopVeracity. All rights reserved.
+            © 2026 ShopVeracity. All rights reserved.
           </p>
         </div>
       </footer>
